@@ -57,7 +57,7 @@ def speak(tts: Kokoro, phrases: list[str], voice: str, speed: float) -> np.ndarr
     breath = np.zeros(int(BREATH_SECONDS * SAMPLE_RATE), dtype=np.float32)
     parts = []
     for phrase in phrases:
-        samples, rate = tts.create(phrase, voice=voice, speed=speed, lang="en-us")
+        samples, rate = tts.create(phrase, voice=voice, speed=speed, lang="en-gb" if voice[0] == "b" else "en-us")
         assert rate == SAMPLE_RATE
         parts += [samples, breath]
     return np.concatenate(parts + [np.zeros(int(TAIL_SECONDS * SAMPLE_RATE), dtype=np.float32)])
