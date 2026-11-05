@@ -81,7 +81,7 @@ def fit_filter(index: int, start: float, end: float, target: float) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("take", type=Path, help="Folder written by npm run demo:capture")
-    parser.add_argument("--voice", default="af_heart", help="Kokoro voice, for example af_heart, af_sarah, am_michael, bf_emma")
+    parser.add_argument("--voice", default="bm_fable", help="Kokoro voice, for example af_heart, af_sarah, am_michael, bf_emma")
     parser.add_argument("--speed", type=float, default=1.0)
     args = parser.parse_args()
 
