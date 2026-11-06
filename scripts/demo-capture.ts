@@ -142,6 +142,15 @@ class Director {
     if (ms) await this.hold(ms);
   }
 
+  /** Eased horizontal scroll of the grid under the pointer, for columns past the panel's edge. */
+  async scrollGrid(pixels: number) {
+    for (let i = 0; i < 14; i++) {
+      await this.page.mouse.wheel(pixels / 14, 0);
+      await this.page.waitForTimeout(30);
+    }
+    await this.hold(300);
+  }
+
   async click(target: Locator) {
     const box = await this.centre(target);
     await this.glide(box.x + box.width / 2, box.y + box.height / 2);
@@ -245,26 +254,31 @@ async function record(options: Options) {
         await d.hold(1500);
       });
 
-      await scene(3, "The twin corrects the obvious move", async () => {
+      await scene(3, "The mistake avoided", async () => {
+        // The narration quotes this row's loss and discount cost, so show both before the proposal.
+        await d.scrollTo(page.getByRole("heading", { name: "Scenario comparison" }));
+        const atRisk = page.locator(".ag-row", { hasText: /At-risk/ }).first();
+        await d.point(atRisk, 2500);
+        await d.scrollGrid(700);
+        await d.hold(3500);
+        await d.scrollGrid(-700);
         await d.scrollTo(page.locator("#decision-title"));
         const headline = await page.locator("#decision-title").textContent();
         if (!/Price-driven cancel save/.test(headline ?? "")) console.log(`Check the narration: the agent's headline is "${headline}", and scene 3 describes the price-driven save.`);
         await d.point(page.locator("#decision-title"), 3000);
-        await d.point(page.getByText(/^Likely value change/), 4000);
-        await d.point(page.getByText("Chance of doing worse"), 4000);
+        await d.point(page.getByText(/^Likely value change/), 3000);
+        await d.point(page.getByText("Chance of doing worse"), 2500);
         const stress = page.getByText(/^Adverse stress/);
-        if (await exists(stress)) await d.point(stress, 4000);
+        if (await exists(stress)) await d.point(stress, 3000);
       });
 
-      await scene(4, "Trade-offs", async () => {
-        const grid = page.getByRole("heading", { name: "Scenario comparison" });
-        await d.scrollTo(grid);
-        await d.point(page.locator(".ag-row", { hasText: /At-risk/ }).first(), 3000);
+      await scene(4, "Bigger prize, shown openly", async () => {
+        await d.scrollTo(page.getByRole("heading", { name: "Scenario comparison" }));
         await d.point(page.locator(".ag-row", { hasText: /Annual prepay/ }).first(), 3500);
         await d.click(page.locator(".ag-row", { hasText: /Price-driven cancel save/ }).first());
-        await d.hold(1000);
+        await d.hold(800);
         await d.scrollTo(page.locator('svg[role="img"][aria-label^="Active subscribers"]'), "center");
-        await d.point(page.locator('svg[role="img"][aria-label^="Active subscribers"]'), 3000);
+        await d.point(page.locator('svg[role="img"][aria-label^="Active subscribers"]'), 2000);
         await d.point(page.locator("#evidence-title"), 3500);
       });
 
@@ -325,7 +339,9 @@ async function record(options: Options) {
         await d.click(simulate);
         await page.getByRole("button", { name: /^Simulating/ }).waitFor({ state: "detached", timeout: 120_000 }).catch(() => undefined);
         await d.scrollTo(page.locator("#decision-title"));
-        await d.point(page.locator("#decision-title"), 5000);
+        await d.point(page.locator("#decision-title"), 2500);
+        // Hold on the result the narration quotes.
+        await d.point(page.getByText(/^Likely value change/), 6000);
         await d.click(page.getByRole("button", { name: "Back to Ridgeline" }));
         await banner.waitFor({ state: "detached", timeout: 30_000 });
         await d.scrollTo(page.locator("#decision-title"));
