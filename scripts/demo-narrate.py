@@ -83,12 +83,15 @@ def main() -> None:
     parser.add_argument("take", type=Path, help="Folder written by npm run demo:capture")
     parser.add_argument("--voice", default="bm_fable", help="Kokoro voice, for example af_heart, af_sarah, am_michael, bf_emma")
     parser.add_argument("--speed", type=float, default=1.0)
+    parser.add_argument("--partial", action="store_true", help="Narrate a take that does not have all six scenes")
     args = parser.parse_args()
 
     source = next((path for path in [args.take / "demo.mp4", args.take / "demo.webm"] if path.exists()), None)
     if source is None or not (args.take / "marks.json").exists():
         raise SystemExit(f"No recorded take in {args.take}; run npm run demo:capture first.")
     marks = json.loads((args.take / "marks.json").read_text(encoding="utf-8"))
+    if len(marks) < 6 and not args.partial:
+        raise SystemExit(f"This take only has {len(marks)} of 6 scenes, so the capture stopped early. Fix that and record again, or pass --partial.")
     scenes = scenes_from_script(Path("docs/runbooks/voiceover.md"))
 
     models = Path("demo-capture/tts")

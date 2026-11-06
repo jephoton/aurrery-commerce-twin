@@ -28,6 +28,10 @@ type Options = { url: string; scenes: Set<number>; execute: boolean; manual: boo
 type Mark = { scene: number; title: string; atSeconds: number };
 
 const VIEWPORT = { width: 1600, height: 900 };
+// The agent names its own strategies, so match each by what it offers rather than an exact name.
+const SAVE_OFFER = /25%/;
+const BROAD_DISCOUNT = /20%/;
+const ANNUAL_PREPAY = /annual/i;
 
 function parseArgs(argv: string[]): Options | null {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
@@ -272,14 +276,14 @@ async function record(options: Options) {
       await scene(3, "The mistake avoided", async () => {
         // The narration quotes this row's loss and discount cost, so show both before the proposal.
         await d.scrollTo(page.getByRole("heading", { name: "Scenario comparison" }));
-        const atRisk = page.locator(".ag-row", { hasText: /At-risk/ }).first();
+        const atRisk = page.locator(".ag-row", { hasText: BROAD_DISCOUNT }).first();
         await d.point(atRisk, 2500);
         await d.scrollGrid(700);
         await d.hold(3500);
         await d.scrollGrid(-700);
         await d.scrollTo(page.locator("#decision-title"));
         const headline = await page.locator("#decision-title").textContent();
-        if (!/Price-driven cancel save/.test(headline ?? "")) console.log(`Check the narration: the agent's headline is "${headline}", and scene 3 describes the price-driven save.`);
+        if (!SAVE_OFFER.test(headline ?? "")) console.log(`Check the narration: the agent's headline is "${headline}", and scene 3 describes the price-driven save.`);
         await d.point(page.locator("#decision-title"), 3000);
         await d.point(page.getByText(/^Likely value change/), 3000);
         await d.point(page.getByText("Chance of doing worse"), 2500);
@@ -289,8 +293,8 @@ async function record(options: Options) {
 
       await scene(4, "Bigger prize, shown openly", async () => {
         await d.scrollTo(page.getByRole("heading", { name: "Scenario comparison" }));
-        await d.point(page.locator(".ag-row", { hasText: /Annual prepay/ }).first(), 3500);
-        await d.click(page.locator(".ag-row", { hasText: /Price-driven cancel save/ }).first());
+        await d.point(page.locator(".ag-row", { hasText: ANNUAL_PREPAY }).first(), 3500);
+        await d.click(page.locator(".ag-row", { hasText: SAVE_OFFER }).first());
         await d.hold(800);
         await d.scrollTo(page.locator('svg[role="img"][aria-label^="Active subscribers"]'), "center");
         await d.point(page.locator('svg[role="img"][aria-label^="Active subscribers"]'), 2000);
