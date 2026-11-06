@@ -92,6 +92,7 @@ All records are in [docs/decisions/](decisions/).
 - **Annual offers:** offers cannot be withdrawn; PayPal gives no link expiry and the real token lifetime is untested; a late approval still counts.
 - **Webhook coverage:** webhook subscription UPDATED events are not subscribed, so annual switches are detected by read-back.
 - **Gemini 503s:** the provider can return 503 at the agent's final step, ending a run as `PROVIDER_FAILED` after its proposal is saved. Seen locally on 2026-11-06. The capture stops before any PayPal change when this happens, so retrying a take is safe.
+- **Agent budget reasoning:** the agent usually rejects annual prepay as over its $1,000 discount budget, although `recommend` and the UI exempt annual prepay from that budget, so runs can pick either strategy (see `src/agent/tools.ts`). Decide before relying on one outcome.
 - **Docs hygiene (M8):** the README still needs a judge-facing rewrite.
 - **Local dev quirks (2026-11-03):** the dev server may fail to reach Google Fonts, and then headings fall back to Times locally (the hosted build has Cormorant). A local agent run ended with `TOKEN_LIMIT` on 2026-11-03; hosted runs are configured separately (`GEMINI_AGENT_TPM`) and are not affected by that run, but check one hosted agent run before recording.
 
