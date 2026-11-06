@@ -164,9 +164,25 @@ class Director {
 
 async function exists(locator: Locator) { return (await locator.count()) > 0 && await locator.first().isVisible(); }
 
+/** Tries the value as given, then without env-file quotes. A sleeping service can take a while to answer. Never logs the value. */
+async function signIn(page: Page, access: Locator, password: string) {
+  const signedIn = access.getByText("Signed in for merchant decisions");
+  const refused = access.getByRole("alert");
+  const unquoted = password.trim().replace(/^(["'])(.*)$/, "$2");
+  let status = 0;
+  page.on("response", (response) => { if (response.url().endsWith("/api/admin/session") && response.request().method() === "POST") status = response.status(); });
+  for (const candidate of new Set([password, unquoted])) {
+    await access.getByLabel("Administrator password").fill(candidate);
+    await access.getByRole("button", { name: "Sign in" }).click();
+    await signedIn.or(refused).first().waitFor({ timeout: 120_000 });
+    if (await signedIn.isVisible()) return;
+    if (status !== 401) break;
+  }
+  throw new Error(`Administrator sign-in failed (HTTP ${status}): ${await refused.textContent()} Nothing was recorded or changed. Five attempts are allowed per 15 minutes across all visitors.`);
+}
+
 async function signInOffCamera(browser: Browser, url: string) {
-  // Env files may wrap the value in quotes; those are not part of the password.
-  const password = process.env.AURRERY_ADMIN_PASSWORD?.trim().replace(/^(["'])(.*)$/, "$2");
+  const password = process.env.AURRERY_ADMIN_PASSWORD;
   const context = await browser.newContext({ viewport: VIEWPORT });
   const page = await context.newPage();
   // Also wakes a sleeping Render service (it serves a holding page until the app is up) before the recorded take starts.
@@ -182,12 +198,7 @@ async function signInOffCamera(browser: Browser, url: string) {
   if (session.authenticated) {
     console.log("Administrator access is already granted.");
   } else if (password) {
-    await access.getByLabel("Administrator password").fill(password);
-    await access.getByRole("button", { name: "Sign in" }).click();
-    const signedIn = access.getByText("Signed in for merchant decisions");
-    const refused = access.getByRole("alert");
-    await signedIn.or(refused).first().waitFor({ timeout: 30_000 });
-    if (!await signedIn.isVisible()) throw new Error(`Administrator sign-in failed: ${await refused.textContent()} Nothing was recorded or changed. Five attempts are allowed per 15 minutes.`);
+    await signIn(page, access, password);
     console.log("Signed in off camera.");
   } else {
     console.log("AURRERY_ADMIN_PASSWORD is not set: scene 5 will be recorded signed out.");
