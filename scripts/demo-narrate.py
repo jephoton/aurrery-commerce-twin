@@ -85,7 +85,9 @@ def main() -> None:
     parser.add_argument("--speed", type=float, default=1.0)
     args = parser.parse_args()
 
-    source = next(path for path in [args.take / "demo.mp4", args.take / "demo.webm"] if path.exists())
+    source = next((path for path in [args.take / "demo.mp4", args.take / "demo.webm"] if path.exists()), None)
+    if source is None or not (args.take / "marks.json").exists():
+        raise SystemExit(f"No recorded take in {args.take}; run npm run demo:capture first.")
     marks = json.loads((args.take / "marks.json").read_text(encoding="utf-8"))
     scenes = scenes_from_script(Path("docs/runbooks/voiceover.md"))
 

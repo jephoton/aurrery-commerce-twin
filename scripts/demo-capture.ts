@@ -165,7 +165,8 @@ class Director {
 async function exists(locator: Locator) { return (await locator.count()) > 0 && await locator.first().isVisible(); }
 
 async function signInOffCamera(browser: Browser, url: string) {
-  const password = process.env.AURRERY_ADMIN_PASSWORD;
+  // Env files may wrap the value in quotes; those are not part of the password.
+  const password = process.env.AURRERY_ADMIN_PASSWORD?.trim().replace(/^(["'])(.*)$/, "$2");
   const context = await browser.newContext({ viewport: VIEWPORT });
   const page = await context.newPage();
   // Also wakes a sleeping Render service (it serves a holding page until the app is up) before the recorded take starts.
@@ -183,7 +184,10 @@ async function signInOffCamera(browser: Browser, url: string) {
   } else if (password) {
     await access.getByLabel("Administrator password").fill(password);
     await access.getByRole("button", { name: "Sign in" }).click();
-    await access.getByText("Signed in for merchant decisions").waitFor({ timeout: 30_000 });
+    const signedIn = access.getByText("Signed in for merchant decisions");
+    const refused = access.getByRole("alert");
+    await signedIn.or(refused).first().waitFor({ timeout: 30_000 });
+    if (!await signedIn.isVisible()) throw new Error(`Administrator sign-in failed: ${await refused.textContent()} Nothing was recorded or changed. Five attempts are allowed per 15 minutes.`);
     console.log("Signed in off camera.");
   } else {
     console.log("AURRERY_ADMIN_PASSWORD is not set: scene 5 will be recorded signed out.");
