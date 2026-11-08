@@ -16,6 +16,7 @@ const HELP = `Usage: npm run demo:capture -- [options]
   --execute          Click "Approve & execute" in scene 5 (changes Pilots A and B in PayPal Sandbox)
   --manual           Scene 2 uses "Simulate strategies" instead of the agent (no AI quota)
   --allow-incomplete Keep recording if the agent stops early but has made a comparison (previews only)
+  --reset-only       Only run the administrator demo reset (needs AURRERY_ADMIN_PASSWORD), record nothing
   --reset-after      After an executed take, run the administrator demo reset off camera
   --headed           Show the browser window (for recording with OBS instead of the built-in video)
   --pace <factor>    Multiply every pause (default 1; 1.2 gives the narration more room)
@@ -24,7 +25,7 @@ const HELP = `Usage: npm run demo:capture -- [options]
 The administrator password is read from AURRERY_ADMIN_PASSWORD and used only in an
 unrecorded browser context. Without it, a hosted site shows scene 5 signed out.`;
 
-type Options = { url: string; scenes: Set<number>; execute: boolean; manual: boolean; allowIncomplete: boolean; resetAfter: boolean; headed: boolean; pace: number; out: string };
+type Options = { url: string; scenes: Set<number>; execute: boolean; manual: boolean; allowIncomplete: boolean; resetAfter: boolean; resetOnly: boolean; headed: boolean; pace: number; out: string };
 type Mark = { scene: number; title: string; atSeconds: number };
 
 const VIEWPORT = { width: 1600, height: 900 };
@@ -35,7 +36,7 @@ const ANNUAL_PREPAY = /annual/i;
 
 function parseArgs(argv: string[]): Options | null {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const options: Options = { url: "https://aurrery.onrender.com", scenes: new Set([1, 2, 3, 4, 5, 6]), execute: false, manual: false, allowIncomplete: false, resetAfter: false, headed: false, pace: 1, out: join("demo-capture", stamp) };
+  const options: Options = { url: "https://aurrery.onrender.com", scenes: new Set([1, 2, 3, 4, 5, 6]), execute: false, manual: false, allowIncomplete: false, resetAfter: false, resetOnly: false, headed: false, pace: 1, out: join("demo-capture", stamp) };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => { const next = argv[++i]; if (next === undefined) throw new Error(`${arg} needs a value`); return next; };
@@ -46,6 +47,7 @@ function parseArgs(argv: string[]): Options | null {
     else if (arg === "--manual") options.manual = true;
     else if (arg === "--allow-incomplete") options.allowIncomplete = true;
     else if (arg === "--reset-after") options.resetAfter = true;
+    else if (arg === "--reset-only") options.resetOnly = true;
     else if (arg === "--headed") options.headed = true;
     else if (arg === "--pace") options.pace = Math.max(0.3, Number(value()) || 1);
     else if (arg === "--out") options.out = value();
@@ -88,9 +90,22 @@ function installCursor() {
 
 /** Runs in the page: hides the admin-only draft messages, which contain customers' private PayPal approval links. */
 function hideApprovalLinks() {
-  const style = document.createElement("style");
-  style.textContent = `section[aria-labelledby="annual-offers-title"] div:has(> h3), textarea[aria-label^="Draft message"] { display: none !important; }`;
-  document.documentElement.append(style);
+  // Hydration removes nodes it did not render, so keep putting the style back.
+  const ensure = () => {
+    if (document.getElementById("__demo-hide-links")) return;
+    const style = document.createElement("style");
+    style.id = "__demo-hide-links";
+    style.textContent = `section[aria-labelledby="annual-offers-title"] div:has(> h3), textarea[aria-label^="Draft message"] { display: none !important; }`;
+    (document.head ?? document.documentElement).append(style);
+  };
+  ensure();
+  document.addEventListener("DOMContentLoaded", ensure);
+  setInterval(ensure, 100);
+}
+
+/** Stops the take before anything else happens if a private approval link could reach the footage. */
+async function assertNoApprovalLinks(page: Page) {
+  if (await page.locator('textarea[aria-label^="Draft message"]').first().isVisible().catch(() => false)) throw new Error("A draft message with an approval link is visible; stopping the take.");
 }
 
 /** Human-paced pointer and scrolling for one page. */
@@ -229,8 +244,16 @@ async function record(options: Options) {
   const browser = await chromium.launch({ headless: !options.headed });
   const marks: Mark[] = [];
   let context: BrowserContext | null = null;
+  let storageState: Awaited<ReturnType<BrowserContext["storageState"]>> | null = null;
+  // Set once Approve & execute is clicked, so a take that stops later still restores the pilots.
+  let approved = false;
   try {
-    const storageState = await signInOffCamera(browser, options.url);
+    storageState = await signInOffCamera(browser, options.url);
+    if (options.resetOnly) {
+      if (!process.env.AURRERY_ADMIN_PASSWORD) throw new Error("--reset-only needs AURRERY_ADMIN_PASSWORD.");
+      await resetOffCamera(browser, options.url, storageState);
+      return;
+    }
     context = await browser.newContext({ viewport: VIEWPORT, storageState, colorScheme: "dark", recordVideo: options.headed ? undefined : { dir: out, size: VIEWPORT } });
     // tsx (esbuild keepNames) wraps named functions in __name(), which page-side code needs too.
     await context.addInitScript({ content: "globalThis.__name = (fn) => fn;" });
@@ -243,7 +266,9 @@ async function record(options: Options) {
       if (!options.scenes.has(n)) return;
       marks.push({ scene: n, title, atSeconds: Math.round((Date.now() - started) / 100) / 10 });
       console.log(`Scene ${n}: ${title}`);
+      await assertNoApprovalLinks(page);
       await run();
+      await assertNoApprovalLinks(page);
     };
 
     try {
@@ -318,6 +343,8 @@ async function record(options: Options) {
           await d.click(confirm);
           const approve = page.getByRole("button", { name: "Approve & execute" });
           if (options.execute) {
+            await assertNoApprovalLinks(page);
+            approved = true;
             await d.click(approve);
             const report = page.getByRole("heading", { name: /PayPal execution:/ });
             await report.waitFor({ timeout: 120_000 });
@@ -331,7 +358,7 @@ async function record(options: Options) {
           }
         }
         // A private approval link must never reach the footage: stop the take rather than record one.
-        if (await page.locator('textarea[aria-label^="Draft message"]').first().isVisible().catch(() => false)) throw new Error("A draft message with an approval link is visible; stopping the take.");
+        await assertNoApprovalLinks(page);
         // Shown only when the ledger has annual offers (the hosted demo does; a fresh local ledger does not).
         if (await exists(page.locator("#annual-offers-title"))) {
           await d.scrollTo(page.locator("#annual-offers-title"));
@@ -386,9 +413,9 @@ async function record(options: Options) {
     console.log(`Scene marks: ${join(out, "marks.json")}`);
     }
 
-    if (options.execute && options.resetAfter) await resetOffCamera(browser, options.url, storageState);
   } finally {
     await context?.close().catch(() => undefined);
+    if (approved && options.resetAfter && storageState) await resetOffCamera(browser, options.url, storageState).catch((error: Error) => console.error(`Reset failed: ${error.message}. Restore Pilots A and B with --reset-only.`));
     await browser.close();
   }
 }
