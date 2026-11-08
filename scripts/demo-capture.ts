@@ -92,11 +92,13 @@ function installCursor() {
 function hideApprovalLinks() {
   // Hydration removes nodes it did not render, so keep putting the style back.
   const ensure = () => {
-    if (document.getElementById("__demo-hide-links")) return;
+    // At init the document can still be empty; appending then would throw and stop the retries.
+    const parent = document.head ?? document.documentElement;
+    if (!parent || document.getElementById("__demo-hide-links")) return;
     const style = document.createElement("style");
     style.id = "__demo-hide-links";
     style.textContent = `section[aria-labelledby="annual-offers-title"] div:has(> h3), textarea[aria-label^="Draft message"] { display: none !important; }`;
-    (document.head ?? document.documentElement).append(style);
+    parent.append(style);
   };
   ensure();
   document.addEventListener("DOMContentLoaded", ensure);
